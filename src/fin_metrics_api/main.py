@@ -1,7 +1,10 @@
+from collections import defaultdict
 from datetime import date
-from typing import Annotated
+from io import TextIOWrapper
+from typing import Annotated, TextIO
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, UploadFile
+from fin_metrics.loader import process_csv
 from fin_metrics.metrics import MetricsReport, generate_report
 from fin_metrics.utils.exceptions import InvalidDataError
 from pydantic import BaseModel, Field
@@ -42,3 +45,23 @@ async def get_report(ticker_data: TickerData) -> MetricsReport:
     except InvalidDataError as err:
         raise HTTPException(status_code=400, detail=str(err))
     return report
+
+
+@app.post("/api/v1/metrics/upload")
+async def get_metrics_from_csv(file: UploadFile) -> list[MetricsReport]:
+    if not file.filename or not file.filename.lower().endswith(".csv"):
+        raise HTTPException(
+                status_code=400,
+                detail="File does not have the CSV extension."
+        )
+    try:
+        file_text: TextIO = TextIOWrapper(file.file, encoding="utf-8")
+        data: defaultdict[str, dict[date, float]] = process_csv(file_text)
+        return [generate_report(data, ticker) for ticker in data]
+    except UnicodeDecodeError:
+        raise HTTPException(
+                status_code=400,
+                detail="malformed file."
+        )
+    except InvalidDataError as err:
+        raise HTTPException(status_code=400, detail=str(err))
